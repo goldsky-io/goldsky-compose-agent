@@ -7,9 +7,8 @@ Stand up a compliance-gated payment system under the user's own Goldsky account.
 - **Single-payee** (payment gateway / deposit flow) — all approved funds go to one configurable `recipient` address, set at construction and changeable via `setRecipient()`. The recipient is separate from the oracle signer.
 - **Multi-payee** (P2P transfers) — the sender specifies a recipient per transfer via `requestTransfer(amount, recipient)`.
 
-**Three compliance provider options:**
-- **Webacy (recommended)** — simple REST API, one API key. Sign up at https://developers.webacy.co/ for a free demo key.
-- **Mock mode** — hardcoded allow/deny list, no API key needed. Good for testing the flow before committing to a provider.
+**Two compliance provider options:**
+- **Webacy (recommended)** — simple REST API, one API key (https://developers.webacy.co/).
 - **Bring your own** — scaffolds the `screenWallet()` interface for you to implement with any provider.
 
 This template supplies only what's specific to the compliance app — how it works and its **full source** (below). Unlike the VRF or bitcoin-oracle examples, **there is no shared no-deploy contract**: `approveTransfer`/`rejectTransfer` are `onlyOracle`-gated (that's the security model — only the oracle may release escrow), so each instance is bound at construction to one oracle address. Every user deploys their own contract with their own oracle wallet as `oracle`. The recommended path is **Base Sepolia** with a `MockUSDC` you deploy, so it's free and fully gas-sponsored; graduate to mainnet for production. Any EVM chain Compose supports works — Base Sepolia is recommended because it's free and gas-sponsored.
@@ -491,62 +490,6 @@ export async function screenWallet(
 }
 ```
 
-### `src/lib/mock-screener.ts` (mock mode only)
-
-Use this instead of `webacy.ts` when the user chose mock mode. Same `WalletScreeningResult` interface, no API key needed.
-
-```typescript
-import { TaskContext } from "compose";
-import { SANCTIONS_CHECK_ENABLED } from "./constants";
-
-export type WalletScreeningResult = {
-  address: string;
-  riskScore: number | null;
-  passed: boolean;
-  sanctioned: boolean;
-  triggeredRules: string[];
-};
-
-// Add addresses to this set to simulate flagged/risky wallets
-const DENY_LIST = new Set<string>([
-  "0x000000000000000000000000000000000000dead",
-  // Add your test "risky" addresses here (lowercase)
-]);
-
-// Add addresses to simulate sanctioned wallets (only checked when SANCTIONS_CHECK_ENABLED)
-const SANCTIONS_LIST = new Set<string>([
-  "0x0000000000000000000000000000000000000bad",
-  // Add your test "sanctioned" addresses here (lowercase)
-]);
-
-export async function screenWallet(
-  address: string,
-  _apiKey: string,
-  riskThreshold: number,
-  _fetchFn: TaskContext["fetch"],
-): Promise<WalletScreeningResult> {
-  if (SANCTIONS_CHECK_ENABLED && SANCTIONS_LIST.has(address.toLowerCase())) {
-    return {
-      address,
-      riskScore: null,
-      passed: false,
-      sanctioned: true,
-      triggeredRules: ["OFAC/sanctions match"],
-    };
-  }
-
-  const isRisky = DENY_LIST.has(address.toLowerCase());
-
-  return {
-    address,
-    riskScore: isRisky ? 85 : 5,
-    passed: !isRisky,
-    sanctioned: false,
-    triggeredRules: isRisky ? ["Deny list match"] : [],
-  };
-}
-```
-
 ### `src/lib/screener.ts` (bring-your-own mode only)
 
 Scaffold this interface for the user to implement with their own provider. Same `WalletScreeningResult` interface.
@@ -577,7 +520,7 @@ export async function screenWallet(
 }
 ```
 
-> **Provider swap:** all three providers export the same `screenWallet` function signature and `WalletScreeningResult` type. The task imports from whichever provider was chosen — change the import in `on-transfer-requested.ts` to swap: `"../lib/webacy"`, `"../lib/mock-screener"`, or `"../lib/screener"`.
+> **Provider swap:** both providers export the same `screenWallet` function signature and `WalletScreeningResult` type. The task imports from whichever provider was chosen — change the import in `on-transfer-requested.ts` to swap: `"../lib/webacy"` or `"../lib/screener"`.
 
 ### `src/tasks/on-transfer-requested.ts`
 
@@ -809,7 +752,7 @@ mkdir -p compliance-oracle/src/tasks compliance-oracle/src/lib compliance-oracle
 cd compliance-oracle
 ```
 
-Write these files verbatim from the source above — choose the correct contract variant (single-payee or P2P) and screening provider (webacy.ts, mock-screener.ts, or screener.ts) based on the user's choices in Step 1. Update the import in `on-transfer-requested.ts` to match the chosen provider. Files to write: `compose.yaml`, `tsconfig.json`, `foundry.toml`, `contracts/ComplianceGatedTransfer.sol` (chosen variant), `contracts/MockUSDC.sol` (testnet only), `src/lib/constants.ts`, the chosen screening library, `src/tasks/on-transfer-requested.ts`, and `src/tasks/reconcile.ts`. Then wire the deployed address and chain in Step 3.
+Write these files verbatim from the source above — choose the correct contract variant (single-payee or P2P) and screening provider (webacy.ts or screener.ts) based on the user's choices in Step 1. Update the import in `on-transfer-requested.ts` to match the chosen provider. Files to write: `compose.yaml`, `tsconfig.json`, `foundry.toml`, `contracts/ComplianceGatedTransfer.sol` (chosen variant), `contracts/MockUSDC.sol` (testnet only), `src/lib/constants.ts`, the chosen screening library, `src/tasks/on-transfer-requested.ts`, and `src/tasks/reconcile.ts`. Then wire the deployed address and chain in Step 3.
 
 Add a `.gitignore`:
 
@@ -844,12 +787,11 @@ Per the golden rules in `/compose`, take everything the user already said and us
    - **Single payee (recommended for getting started)** — all approved payments go to one configured `recipient` address. The recipient is separate from the oracle and can be updated on the contract independently via `setRecipient()`. Use the single-payee contract variant and `TransferRequested(uint256,address,uint256)` event.
    - **Multi payee (P2P)** — the sender specifies the recipient per transfer. Use the P2P contract variant and `TransferRequested(uint256,address,address,uint256)` event.
 3. **"Which compliance/wallet screening API do you want to use?"**
-   - **Webacy (recommended)** — simple REST API, one API key. Sign up at https://developers.webacy.co/ — you can create a demo API key right after signup.
-   - **Mock mode** — hardcoded allow/deny list, no API key needed. Good for testing the flow before committing to a provider. Remove `WEBACY_API_KEY` from `compose.yaml`'s `secrets` array.
+   - **Webacy (recommended)** — simple REST API, one API key (https://developers.webacy.co/).
    - **Bring your own** — scaffolds the `screenWallet()` function signature; you fill in the body.
 4. **"Which chain?"** — **Base Sepolia (recommended)** — free, gas-sponsored, and you mint your own test USDC. Any EVM chain Compose supports works (Ethereum Sepolia, Polygon Amoy, Arbitrum Sepolia, etc. for testnet; Base, Ethereum, Polygon, Arbitrum, Optimism, etc. for mainnet). Use the camelCase form in TS (`baseSepolia`) and the compose network name in `compose.yaml` (`base_sepolia`).
 5. **"What risk threshold?"** — Risk score is 0-100; senders scoring at or above the threshold are rejected. Default `50`. Set `RISK_THRESHOLD` in `src/lib/constants.ts`.
-6. **"Do you want to enable OFAC/sanctions screening?"** *(Webacy only — skip for mock mode and bring-your-own.)* Webacy offers a separate sanctions endpoint that checks if a wallet appears on OFAC or other sanctions lists. This is a hard gate (sanctioned = instant reject, no threshold). Recommended for regulated or fintech use cases. Default `false`. Set `SANCTIONS_CHECK_ENABLED` in `src/lib/constants.ts`. Uses the same `WEBACY_API_KEY` — no extra credentials needed.
+6. **"Do you want to enable OFAC/sanctions screening?"** *(Webacy only — skip for bring-your-own.)* Webacy offers a separate sanctions endpoint that checks if a wallet appears on OFAC or other sanctions lists. This is a hard gate (sanctioned = instant reject, no threshold). Recommended for regulated or fintech use cases. Default `false`. Set `SANCTIONS_CHECK_ENABLED` in `src/lib/constants.ts`. Uses the same `WEBACY_API_KEY` — no extra credentials needed.
 7. **Recipient (single-payee only)** — **"What address should approved payments be sent to?"** They can provide an address now, or use the oracle wallet address for testing (simplest — "I'll use the oracle wallet for now"). This can be changed later via `setRecipient()` on the contract. The recipient becomes the third constructor arg.
 
 ## Step 2 — Oracle wallet and contract deploy
@@ -941,7 +883,7 @@ fi
 
 ## Step 5 — Set your secret (before deploy)
 
-**Webacy mode only** — mock mode and bring-your-own need no `WEBACY_API_KEY` (make sure it's removed from `compose.yaml`'s `secrets` array, per Step 1) and skip this step. The running task uses `WEBACY_API_KEY` to screen sender wallets via the Webacy AML API. If you haven't already, sign up at https://developers.webacy.co/ and create an API key. (The whole flow was verified working with a stub key set here before deploy, so a placeholder is fine right up to the smoke test.)
+**Webacy mode only** — bring-your-own needs no `WEBACY_API_KEY` (make sure it's removed from `compose.yaml`'s `secrets` array, per Step 1) and skip this step. The running task uses `WEBACY_API_KEY` to screen sender wallets via the Webacy AML API. If you haven't already, sign up at https://developers.webacy.co/ and create an API key. (The whole flow was verified working with a stub key set here before deploy, so a placeholder is fine right up to the smoke test.)
 
 - **CLI:** set the secret BEFORE `goldsky compose deploy` (Step 6). The user must run this command themselves (the agent should never capture or echo back the key value). **Always include `-n $APP_NAME`** when showing this command to the user — the user may not be in the app directory:
   ```bash
