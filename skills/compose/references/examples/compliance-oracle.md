@@ -35,6 +35,7 @@ Pick the mode from the tools available to you:
     goldsky login
     ```
     Then proceed with the Step 7 smoke test commands. Do NOT skip the smoke test or wait for the user to ask — deploying without testing leaves the user unsure whether the app actually works.
+    The app was deployed from chat, so the user has no app directory and no `compose.yaml`: pass `-n <app name>` on every command and never tell them to run from the app directory. Fill `$APP_NAME`, `$CHAIN_ID`, `$TOKEN_ADDRESS`, `$CONTRACT_ADDRESS` and `$COMPOSE_WALLET` yourself from the `deployComposeApp`, `deployContract` and `walletCreate` outputs in the conversation; do not ask the user for them. `-n` on `writeContract` needs Compose CLI 0.13.0 or newer: if the user reports `error: Unknown option "-n"`, give `goldsky compose update` and the same command again, not a version without the flag.
 - **`Bash` is available (local CLI / coding agent):** execute the steps below directly, parse output, and substitute captured values into later commands.
 - **Neither (pure reference Q&A):** explain what the app does and the escrow → screen → approve/reject lifecycle; only if asked for step-by-step help, output one command at a time and have the user paste output back. Point them at `npx skills add goldsky-io/goldsky-agent` to run it locally with Bash.
 

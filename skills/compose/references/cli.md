@@ -61,11 +61,12 @@ Compile and deploy a contract, or submit a write call, straight from the CLI —
 | `--wallet <name>` | App wallet that deploys (default `default`). Match the `evm.wallet({ name })` the task code uses when the contract must authorize that wallet. |
 | `--verify` | Verify the contract on the block explorer. |
 | `--force` | Bypass the `msg.sender`-in-constructor guard (the sender is the CREATE2 proxy, not the wallet). |
+| `-n <app>` | App name, for running outside the app directory (needs ≥ 0.13.0). |
 | `-m` / `-t` | Manifest path / project token (see Lifecycle). |
 | `--api-server` | API server URL (global flag). |
 | `--json` | JSON output (see CLI JSON Schemas). |
 
-Run from the app directory - it reads `compose.yaml` for the app name; app name + project id derive the deterministic CREATE2 salt. On gas-sponsored chains (Base `8453`, Base Sepolia `84532`) it needs **no funded key and no RPC URL**. `deployContract` routes through the cloud's Alchemy bundler, which covers Ethereum, Sepolia, Polygon, Polygon Amoy, Arbitrum, Arbitrum Sepolia, Optimism, Optimism Sepolia, Base and Base Sepolia (chain IDs 1, 11155111, 137, 80002, 42161, 421614, 10, 11155420, 8453, 84532). On a chain outside that set the deploy fails with `No Alchemy bundler URL for chain <id>`, so use the `forge create` fallback there (the constructor args stay the same; supply the ABI to `src/contracts/` yourself). Multi-provider coverage is tracked as FOU-991. Runtime task-gas sponsorship (see [Gas Sponsorship](#gas-sponsorship)) covers many more chains than this deploy endpoint.
+Run from the app directory (it reads `compose.yaml` for the app name) or pass `-n <app>`; app name + project id derive the deterministic CREATE2 salt. `-n` on `deployContract` and `writeContract` needs ≥ 0.13.0: an older CLI answers `error: Unknown option "-n"`, and the fix is `goldsky compose update`, not dropping the flag. An app deployed from the Goldsky webapp chat has no local `compose.yaml`, so `-n` is the only way to target it. On gas-sponsored chains (Base `8453`, Base Sepolia `84532`) it needs **no funded key and no RPC URL**. `deployContract` routes through the cloud's Alchemy bundler, which covers Ethereum, Sepolia, Polygon, Polygon Amoy, Arbitrum, Arbitrum Sepolia, Optimism, Optimism Sepolia, Base and Base Sepolia (chain IDs 1, 11155111, 137, 80002, 42161, 421614, 10, 11155420, 8453, 84532). On a chain outside that set the deploy fails with `No Alchemy bundler URL for chain <id>`, so use the `forge create` fallback there (the constructor args stay the same; supply the ABI to `src/contracts/` yourself). Multi-provider coverage is tracked as FOU-991. Runtime task-gas sponsorship (see [Gas Sponsorship](#gas-sponsorship)) covers many more chains than this deploy endpoint.
 
 **Auth.** `deployContract` and `writeContract` call the Goldsky cloud, so with no token they fail (`Please run goldsky login, set GOLDSKY_API_TOKEN, or pass --token to the command.`, or `Not authenticated. Generate an API key from Settings > API Keys in the Goldsky dashboard.` for an invalid one) even if the app itself is only running locally. Without auth, say so and give the user the exact command to run after `goldsky login`. A task's own `wallet.writeContract` under `compose start --fork-chains` does not use this path and needs no login, but it needs a contract already present on the fork (an existing deployed address).
 
@@ -84,6 +85,7 @@ Run from the app directory - it reads `compose.yaml` for the app name; app name 
 | `--data <hex>` | Raw calldata alternative to `--function` / `--args`. |
 | `--value <amount>` | Native value to send; suffix a unit (`wei`, `gwei`, `ether`), e.g. `--value 1ether`. |
 | `--wallet <name>` | App wallet that signs (default `default`). |
+| `-n <app>` | App name, for running outside the app directory (needs ≥ 0.13.0). Required for an app deployed from the webapp chat. |
 | `--api-server` | API server URL (global flag). |
 | `--json` | JSON output (see CLI JSON Schemas). |
 
