@@ -7,9 +7,8 @@ Stand up a compliance-gated payment system under the user's own Goldsky account.
 - **Single-payee** (payment gateway / deposit flow) — all approved funds go to one configurable `recipient` address, set at construction and changeable via `setRecipient()`. The recipient is separate from the oracle signer.
 - **Multi-payee** (P2P transfers) — the sender specifies a recipient per transfer via `requestTransfer(amount, recipient)`.
 
-**Three compliance provider options:**
-- **Webacy (recommended)** — simple REST API, one API key. Sign up at https://developers.webacy.co/ for a free demo key.
-- **Mock mode** — hardcoded allow/deny list, no API key needed. Good for testing the flow before committing to a provider.
+**Two compliance provider options:**
+- **Webacy (recommended)**: simple REST API. It needs an API key you create yourself at https://developers.webacy.co/. Without one, Webacy answers `402 Payment required`. Goldsky does not provide a shared key.
 - **Bring your own** — scaffolds the `screenWallet()` interface for you to implement with any provider.
 
 This template supplies only what's specific to the compliance app — how it works and its **full source** (below). Unlike the VRF or bitcoin-oracle examples, **there is no shared no-deploy contract**: `approveTransfer`/`rejectTransfer` are `onlyOracle`-gated (that's the security model — only the oracle may release escrow), so each instance is bound at construction to one oracle address. Every user deploys their own contract with their own oracle wallet as `oracle`. The recommended path is **Base Sepolia** with a `MockUSDC` you deploy, so it's free and fully gas-sponsored; graduate to mainnet for production. Any EVM chain Compose supports works — Base Sepolia is recommended because it's free and gas-sponsored.
@@ -27,7 +26,7 @@ This template deliberately omits those rules and that reference — they are **r
 
 Pick the mode from the tools available to you:
 
-- **A `deployComposeApp` tool is available (Goldsky webapp chatbot).** Compliance now deploys fully in-app. In-app flow: run the Step 1 interview (app name first), `walletCreate({ appName: "<chosen app name>", walletName: "compliance-oracle-wallet" })` to get the oracle wallet address (pass `appName` as the chosen app name and `walletName` explicitly; passing the wallet name positionally as `appName` creates the wrong app scope, and the resulting address never matches the runtime `evm.wallet({ name: "compliance-oracle-wallet" })`), `deployContract` MockUSDC, then `deployContract` ComplianceGatedTransfer with `constructorArgs: ["<token_addr>", "<oracle-wallet-addr>", "<recipient_addr>"]` for single-payee or `["<token_addr>", "<oracle-wallet-addr>"]` for P2P (these are tool inputs: `sources` and `constructorArgs`, not CLI flags). Wire the deployed contract address and chain into the inlined source (Step 3), then `deployComposeApp`. The `WEBACY_API_KEY` secret is the user's LAST step: the in-app deploy skips secret validation, so `deployComposeApp` succeeds without it, but the app won't run until the user adds the secret in the Compose app's dashboard **and redeploys from the dashboard** so the pod picks it up (secrets are baked into the pod at deploy, not hot-reloaded). NEVER attempt to set a secret from chat; there is no tool, by design. Scaffold the inlined source from **The app (full source)** below in-memory.
+- **A `deployComposeApp` tool is available (Goldsky webapp chatbot).** Compliance now deploys fully in-app. In-app flow: run the Step 1 interview (app name first), `walletCreate({ appName: "<chosen app name>", walletName: "compliance-oracle-wallet" })` to get the oracle wallet address (pass `appName` as the chosen app name and `walletName` explicitly; passing the wallet name positionally as `appName` creates the wrong app scope, and the resulting address never matches the runtime `evm.wallet({ name: "compliance-oracle-wallet" })`), `deployContract` MockUSDC, then `deployContract` ComplianceGatedTransfer with `constructorArgs: ["<token_addr>", "<oracle-wallet-addr>", "<recipient_addr>"]` for single-payee or `["<token_addr>", "<oracle-wallet-addr>"]` for P2P (these are tool inputs: `sources` and `constructorArgs`, not CLI flags). Wire the deployed contract address and chain into the inlined source (Step 3), then `deployComposeApp`. In the Step 1 interview, raise the Webacy API key (question 4) so the user knows up front they need their own key. The in-app deploy skips secret validation, so `deployComposeApp` succeeds without it, but the app won't screen anything until the key is set. After deploy, give the user these exact steps: add `WEBACY_API_KEY` on the app's **Secrets** page in the Compose dashboard, then **redeploy from the dashboard** so the pod picks it up (secrets are baked into the pod at deploy, not hot-reloaded). NEVER attempt to set a secret from chat; there is no tool, by design. Scaffold the inlined source from **The app (full source)** below in-memory.
   - **Testing in webapp mode:** After deploy succeeds, **always proactively walk the user through the smoke test** (Step 7). The smoke test requires `goldsky compose writeContract` (a CLI command). Before giving the commands, ask the user if they have the Goldsky CLI installed. If they don't, walk them through installing it first:
     ```
     bash scripts/install.sh compose
@@ -492,62 +491,6 @@ export async function screenWallet(
 }
 ```
 
-### `src/lib/mock-screener.ts` (mock mode only)
-
-Use this instead of `webacy.ts` when the user chose mock mode. Same `WalletScreeningResult` interface, no API key needed.
-
-```typescript
-import { TaskContext } from "compose";
-import { SANCTIONS_CHECK_ENABLED } from "./constants";
-
-export type WalletScreeningResult = {
-  address: string;
-  riskScore: number | null;
-  passed: boolean;
-  sanctioned: boolean;
-  triggeredRules: string[];
-};
-
-// Add addresses to this set to simulate flagged/risky wallets
-const DENY_LIST = new Set<string>([
-  "0x000000000000000000000000000000000000dead",
-  // Add your test "risky" addresses here (lowercase)
-]);
-
-// Add addresses to simulate sanctioned wallets (only checked when SANCTIONS_CHECK_ENABLED)
-const SANCTIONS_LIST = new Set<string>([
-  "0x0000000000000000000000000000000000000bad",
-  // Add your test "sanctioned" addresses here (lowercase)
-]);
-
-export async function screenWallet(
-  address: string,
-  _apiKey: string,
-  riskThreshold: number,
-  _fetchFn: TaskContext["fetch"],
-): Promise<WalletScreeningResult> {
-  if (SANCTIONS_CHECK_ENABLED && SANCTIONS_LIST.has(address.toLowerCase())) {
-    return {
-      address,
-      riskScore: null,
-      passed: false,
-      sanctioned: true,
-      triggeredRules: ["OFAC/sanctions match"],
-    };
-  }
-
-  const isRisky = DENY_LIST.has(address.toLowerCase());
-
-  return {
-    address,
-    riskScore: isRisky ? 85 : 5,
-    passed: !isRisky,
-    sanctioned: false,
-    triggeredRules: isRisky ? ["Deny list match"] : [],
-  };
-}
-```
-
 ### `src/lib/screener.ts` (bring-your-own mode only)
 
 Scaffold this interface for the user to implement with their own provider. Same `WalletScreeningResult` interface.
@@ -578,7 +521,7 @@ export async function screenWallet(
 }
 ```
 
-> **Provider swap:** all three providers export the same `screenWallet` function signature and `WalletScreeningResult` type. The task imports from whichever provider was chosen — change the import in `on-transfer-requested.ts` to swap: `"../lib/webacy"`, `"../lib/mock-screener"`, or `"../lib/screener"`.
+> **Provider swap:** both providers export the same `screenWallet` function signature and `WalletScreeningResult` type. The task imports from whichever provider was chosen — change the import in `on-transfer-requested.ts` to swap: `"../lib/webacy"` or `"../lib/screener"`.
 
 ### `src/tasks/on-transfer-requested.ts`
 
@@ -810,7 +753,7 @@ mkdir -p compliance-oracle/src/tasks compliance-oracle/src/lib compliance-oracle
 cd compliance-oracle
 ```
 
-Write these files verbatim from the source above — choose the correct contract variant (single-payee or P2P) and screening provider (webacy.ts, mock-screener.ts, or screener.ts) based on the user's choices in Step 1. Update the import in `on-transfer-requested.ts` to match the chosen provider. Files to write: `compose.yaml`, `tsconfig.json`, `foundry.toml`, `contracts/ComplianceGatedTransfer.sol` (chosen variant), `contracts/MockUSDC.sol` (testnet only), `src/lib/constants.ts`, the chosen screening library, `src/tasks/on-transfer-requested.ts`, and `src/tasks/reconcile.ts`. Then wire the deployed address and chain in Step 3.
+Write these files verbatim from the source above — choose the correct contract variant (single-payee or P2P) and screening provider (webacy.ts or screener.ts) based on the user's choices in Step 1. Update the import in `on-transfer-requested.ts` to match the chosen provider. Files to write: `compose.yaml`, `tsconfig.json`, `foundry.toml`, `contracts/ComplianceGatedTransfer.sol` (chosen variant), `contracts/MockUSDC.sol` (testnet only), `src/lib/constants.ts`, the chosen screening library, `src/tasks/on-transfer-requested.ts`, and `src/tasks/reconcile.ts`. Then wire the deployed address and chain in Step 3.
 
 Add a `.gitignore`:
 
@@ -838,20 +781,20 @@ The `goldsky` CLI and auth checks are the standard Compose preflight (see `/comp
 
 ## Step 1: Configuration
 
-Per the golden rules in `/compose`, take everything the user already said and use the recommended option for the rest. In CLI mode (Bash available) do not stop to ask these questions: use the defaults below, run locally against a fork (`--fork-chains`), and list the choices in your final message so the user can change them. Ask first only before a cloud deploy or `deployContract`. (The in-app `deployComposeApp` flow above is different: it asks, app name first.)
+Per the golden rules in `/compose`, take everything the user already said and use the recommended option for the rest. In CLI mode (Bash available) do not stop to ask these questions: use the defaults below, run locally against a fork (`--fork-chains`), and list the choices in your final message so the user can change them. Ask first only before a cloud deploy or `deployContract`. The one exception is the Webacy API key question (question 4): ask it in every mode, because there is no default and the app cannot work without a key. (The in-app `deployComposeApp` flow above is different: it asks, app name first.)
 
 1. **App name**: default `compliance-oracle` unless the user named one; set it as the top-level `name:` in `compose.yaml`. The name is hard to change later: it scopes named wallets and participates in the CREATE2 salt for every `deployContract` (Step 2), so tell the user what you chose.
 2. **"Is this a single-payee system (like a payment gateway or deposit flow) or a multi-payee system (like P2P transfers)?"**
    - **Single payee (recommended for getting started)** — all approved payments go to one configured `recipient` address. The recipient is separate from the oracle and can be updated on the contract independently via `setRecipient()`. Use the single-payee contract variant and `TransferRequested(uint256,address,uint256)` event.
    - **Multi payee (P2P)** — the sender specifies the recipient per transfer. Use the P2P contract variant and `TransferRequested(uint256,address,address,uint256)` event.
 3. **"Which compliance/wallet screening API do you want to use?"**
-   - **Webacy (recommended)** — simple REST API, one API key. Sign up at https://developers.webacy.co/ — you can create a demo API key right after signup.
-   - **Mock mode** — hardcoded allow/deny list, no API key needed. Good for testing the flow before committing to a provider. Remove `WEBACY_API_KEY` from `compose.yaml`'s `secrets` array.
+   - **Webacy (recommended)**: simple REST API. It needs an API key you create yourself at https://developers.webacy.co/. Without one, Webacy answers `402 Payment required`. Goldsky does not provide a shared key.
    - **Bring your own** — scaffolds the `screenWallet()` function signature; you fill in the body.
-4. **"Which chain?"** — **Base Sepolia (recommended)** — free, gas-sponsored, and you mint your own test USDC. Any EVM chain Compose supports works (Ethereum Sepolia, Polygon Amoy, Arbitrum Sepolia, etc. for testnet; Base, Ethereum, Polygon, Arbitrum, Optimism, etc. for mainnet). Use the camelCase form in TS (`baseSepolia`) and the compose network name in `compose.yaml` (`base_sepolia`).
-5. **"What risk threshold?"** — Risk score is 0-100; senders scoring at or above the threshold are rejected. Default `50`. Set `RISK_THRESHOLD` in `src/lib/constants.ts`.
-6. **"Do you want to enable OFAC/sanctions screening?"** *(Webacy only — skip for mock mode and bring-your-own.)* Webacy offers a separate sanctions endpoint that checks if a wallet appears on OFAC or other sanctions lists. This is a hard gate (sanctioned = instant reject, no threshold). Recommended for regulated or fintech use cases. Default `false`. Set `SANCTIONS_CHECK_ENABLED` in `src/lib/constants.ts`. Uses the same `WEBACY_API_KEY` — no extra credentials needed.
-7. **Recipient (single-payee only)** — **"What address should approved payments be sent to?"** They can provide an address now, or use the oracle wallet address for testing (simplest — "I'll use the oracle wallet for now"). This can be changed later via `setRecipient()` on the contract. The recipient becomes the third constructor arg.
+4. **"Do you already have a Webacy API key?"** *(Webacy only: skip for bring-your-own.)* If not, send them to https://developers.webacy.co/ to create one before the deploy. Never ask for the key in the chat and never accept it if pasted: the user sets it themselves as the `WEBACY_API_KEY` secret in Step 5.
+5. **"Which chain?"** **Base Sepolia (recommended)**: free, gas-sponsored, and you mint your own test USDC. Any EVM chain Compose supports works (Ethereum Sepolia, Polygon Amoy, Arbitrum Sepolia, etc. for testnet; Base, Ethereum, Polygon, Arbitrum, Optimism, etc. for mainnet). Use the camelCase form in TS (`baseSepolia`) and the compose network name in `compose.yaml` (`base_sepolia`).
+6. **"What risk threshold?"** Risk score is 0-100; senders scoring at or above the threshold are rejected. Default `50`. Set `RISK_THRESHOLD` in `src/lib/constants.ts`.
+7. **"Do you want to enable OFAC/sanctions screening?"** *(Webacy only: skip for bring-your-own.)* Webacy offers a separate sanctions endpoint that checks if a wallet appears on OFAC or other sanctions lists. This is a hard gate (sanctioned = instant reject, no threshold). Recommended for regulated or fintech use cases. Default `false`. Set `SANCTIONS_CHECK_ENABLED` in `src/lib/constants.ts`. Uses the same `WEBACY_API_KEY`, no extra credentials needed.
+8. **Recipient (single-payee only)**: **"What address should approved payments be sent to?"** They can provide an address now, or use the oracle wallet address for testing (simplest: "I'll use the oracle wallet for now"). This can be changed later via `setRecipient()` on the contract. The recipient becomes the third constructor arg.
 
 ## Step 2 — Oracle wallet and contract deploy
 
@@ -942,7 +885,7 @@ fi
 
 ## Step 5 — Set your secret (before deploy)
 
-**Webacy mode only** — mock mode and bring-your-own need no `WEBACY_API_KEY` (make sure it's removed from `compose.yaml`'s `secrets` array, per Step 1) and skip this step. The running task uses `WEBACY_API_KEY` to screen sender wallets via the Webacy AML API. If you haven't already, sign up at https://developers.webacy.co/ and create an API key. (The whole flow was verified working with a stub key set here before deploy, so a placeholder is fine right up to the smoke test.)
+**Webacy mode only**: bring-your-own needs no `WEBACY_API_KEY` (make sure it's removed from `compose.yaml`'s `secrets` array, per Step 1) and skip this step. The running task uses `WEBACY_API_KEY` to screen sender wallets via the Webacy AML API. Each user needs their own key: sign up at https://developers.webacy.co/ and create one. A placeholder value gets past deploy validation, but Webacy then answers `402 Payment required`, the `on_transfer_requested` task throws, retries run out, and every transfer stays `Pending` in escrow until a real key is set and the app is redeployed.
 
 - **CLI:** set the secret BEFORE `goldsky compose deploy` (Step 6). The user must run this command themselves (the agent should never capture or echo back the key value). **Always include `-n $APP_NAME`** when showing this command to the user — the user may not be in the app directory:
   ```bash
@@ -1059,7 +1002,7 @@ Generate `$SENDER_KEY` without printing it (a separate funded EOA, not the oracl
 - **`approveTransfer`/`rejectTransfer` reverts with `not oracle`.** The `compliance-oracle-wallet` address doesn't match the contract's `oracle`. They must be the same wallet. If `cast` is installed, `cast call $CONTRACT_ADDRESS "oracle()(address)" --rpc-url $RPC_URL` should equal the `compliance-oracle-wallet` address (from `goldsky compose wallet list`). If `cast` is missing, skip that check. Do not install Foundry.
 - **`requestTransfer` reverts with "transfer amount exceeds allowance".** The sender didn't `approve` the escrow to spend their USDC first. Run the `approve` call before `requestTransfer`.
 - **Task never fires when a transfer is requested.** Confirm `compose.yaml`'s `contract:` and `network:` match where you deployed, the deploy succeeded, and the trigger is active (`goldsky compose status`). Wiring only one of `chain` (constants.ts) / `network` (compose.yaml) is the usual cause.
-- **Webacy returns an empty response / task throws.** Check `WEBACY_API_KEY` is set as a secret and valid, and the address is well-formed hex. Transient failures are absorbed by the `retry_config` (3 attempts, backoff).
+- **Webacy returns an empty response / task throws.** `402 Payment required` means `WEBACY_API_KEY` is missing or invalid: set a real key as described in Step 5 and redeploy. Otherwise check the address is well-formed hex. Transient failures are absorbed by the `retry_config` (3 attempts, backoff).
 - **Reject scenario approves instead.** On Base Sepolia, a fresh test wallet has no on-chain history, so Webacy scores it low (it passes). Use a known-flagged address, or test the reject path on mainnet where real risk data exists.
 - **Deploy fails with `No Alchemy bundler URL for chain <id>`.** The chosen chain is outside the cloud deploy path's bundler coverage (Ethereum, Sepolia, Polygon, Polygon Amoy, Arbitrum, Arbitrum Sepolia, Optimism, Optimism Sepolia, Base, Base Sepolia). Pick a covered chain or deploy that contract with your own funded EOA. Funding the Compose wallet does not help, the deploy is a sponsored UserOp, not an EOA transaction. Broader provider coverage is FOU-991.
 - **Re-running `deployContract` with identical contract + args + app is refused ("This contract has already been deployed with this app...").** This is a CREATE2 pre-tx refusal - it prints **no** `Deploy Block:`. The address is deterministic from contract code + constructor args + app name + project, so an identical combination reproduces the same address. Fresh-deploy levers: change a constructor arg, change the source, or use a different app name. The new name must not differ only by case or by `-`/`_`: names canonicalize (lowercase, `[-_]+` -> `-`), so `my-app`, `My_App`, and `my__app` collide and the deploy returns 409. For the no-arg `MockUSDC` the **only** lever is the app name; for `ComplianceGatedTransfer` (takes `(token, oracle)` or `(token, oracle, recipient)`) changing a constructor arg also works. ⚠ Renaming the app changes **all** future deploy addresses and conflicts with the `compose deploy` app name, so prefer the constructor-arg lever where possible - for no-arg contracts the app-name lever is the only option.
